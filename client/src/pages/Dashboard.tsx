@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Plus, Filter } from "lucide-react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import AccountSwitcher from "@/components/AccountSwitcher";
@@ -9,78 +10,216 @@ import RuleBuilder from "@/components/RuleBuilder";
 import ThemeToggle from "@/components/ThemeToggle";
 import { Condition } from "@/components/ConditionCard";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-
-const mockAccounts = [
-  { id: "1", email: "john.doe@gmail.com" },
-  { id: "2", email: "work@company.com" },
-];
-
-const mockLabels = [
-  { id: "1", name: "Work", color: "#4285f4" },
-  { id: "2", name: "Personal", color: "#ea4335" },
-  { id: "3", name: "Important", color: "#fbbc04" },
-  { id: "4", name: "Archive", color: "#34a853" },
-];
-
-const mockMessages = [
-  {
-    id: "1",
-    from: "newsletter@company.com",
-    subject: "Weekly Newsletter - December 2024",
-    snippet: "Check out our latest updates and features...",
-    date: "Dec 1",
-  },
-  {
-    id: "2",
-    from: "updates@company.com",
-    subject: "Product Update Newsletter",
-    snippet: "We've released new features that you'll love...",
-    date: "Nov 28",
-  },
-];
-
-const mockRules = [
-  {
-    id: "1",
-    name: "Newsletter Filter",
-    matchCount: 47,
-    labels: ["Work", "Important"],
-    messages: mockMessages,
-  },
-  {
-    id: "2",
-    name: "Client Emails",
-    matchCount: 23,
-    labels: ["Work"],
-    messages: mockMessages,
-  },
-  {
-    id: "3",
-    name: "Personal Receipts",
-    matchCount: 15,
-    labels: ["Personal", "Archive"],
-    messages: mockMessages,
-  },
-];
+import { useToast } from "@/hooks/use-toast";
+import { api } from "@/lib/api";
+import { queryClient } from "@/lib/queryClient";
+import { buildGmailQuery } from "@/lib/queryBuilder";
+import type { RuleWithDetails } from "@shared/schema";
 
 export default function Dashboard() {
-  const [currentAccountId, setCurrentAccountId] = useState("1");
+  const { toast } = useToast();
+  const [currentAccountId, setCurrentAccountId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showRuleBuilder, setShowRuleBuilder] = useState(false);
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [ruleName, setRuleName] = useState("");
   const [conditions, setConditions] = useState<Condition[]>([]);
   const [combinator, setCombinator] = useState<"AND" | "OR">("AND");
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [query, setQuery] = useState("");
 
-  const handleCreateRule = () => {
+  const { data: accounts = [] } = useQuery({
+    queryKey: ["/api/accounts"],
+    queryFn: () => api.accounts.list(),
+  });
+
+  const { data: labels = [] } = useQuery({
+    queryKey: ["/api/gmail/labels"],
+    queryFn: () => api.gmail.labels(),
+  });
+
+  const { data: rules = [], isLoading: rulesLoading } = useQuery({
+    queryKey: ["/api/rules", currentAccountId],
+    queryFn: () => api.rules.list(currentAccountId!),
+    enabled: !!currentAccountId,
+  });
+
+  const createRuleMutation = useMutation({
+    mutationFn: (data: any) => api.rules.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/rules", currentAccountId] });
+      toast({ title: "Rule created successfully" });
+      setShowRuleBuilder(false);
+      resetForm();
+    },
+    onError: () => {
+      toast({ title: "Failed to create rule", variant: "destructive" });
+    },
+  });
+
+  const updateRuleMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => api.rules.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/rules", currentAccountId] });
+      toast({ title: "Rule updated successfully" });
+      setShowRuleBuilder(false);
+      resetForm();
+    },
+    onError: () => {
+      toast({ title: "Failed to update rule", variant: "destructive" });
+    },
+  });
+
+  const deleteRuleMutation = useMutation({
+    mutationFn: (id: string) => api.rules.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/rules", currentAccountId] });
+      toast({ title: "Rule deleted successfully" });
+    },
+    onError: () => {
+      toast({ title: "Failed to delete rule", variant: "destructive" });
+    },
+  });
+
+  const importMutation = useMutation({
+    mutationFn: ({ accountId, xmlContent }: { accountId: string; xmlContent: string }) =>
+      api.rules.import(accountId, xmlContent),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/rules", currentAccountId] });
+      toast({ title: "Rules imported successfully" });
+    },
+    onError: () => {
+      toast({ title: "Failed to import rules", variant: "destructive" });
+    },
+  });
+
+  useState(() => {
+    if (accounts.length > 0 && !currentAccountId) {
+      setCurrentAccountId(accounts[0].id);
+    }
+  });
+
+  const resetForm = () => {
     setRuleName("");
     setConditions([]);
     setCombinator("AND");
     setSelectedLabels([]);
     setQuery("");
+    setEditingRuleId(null);
+  };
+
+  const handleCreateRule = () => {
+    resetForm();
     setShowRuleBuilder(true);
   };
+
+  const handleEditRule = (rule: RuleWithDetails) => {
+    setEditingRuleId(rule.id);
+    setRuleName(rule.name);
+    setCombinator(rule.combinator as "AND" | "OR");
+    
+    const formattedConditions = rule.conditions.map((c) => ({
+      id: c.id,
+      type: c.type as any,
+      value: c.value,
+    }));
+    setConditions(formattedConditions);
+
+    const labelActions = rule.actions.filter((a) => a.type === "label");
+    setSelectedLabels(labelActions.map((a) => a.value as string));
+
+    const conditionsForQuery = rule.conditions.map(c => ({
+      ...c,
+      value: c.value as any
+    }));
+    setQuery(buildGmailQuery(conditionsForQuery, rule.combinator as "AND" | "OR"));
+    
+    setShowRuleBuilder(true);
+  };
+
+  const handleSaveRule = () => {
+    if (!currentAccountId) return;
+
+    const ruleData = {
+      rule: {
+        accountId: currentAccountId,
+        name: ruleName,
+        parentId: null,
+        position: 0,
+        combinator,
+        isActive: true,
+      },
+      conditions: conditions.map((c, index) => ({
+        type: c.type,
+        value: c.value,
+        position: index,
+      })),
+      actions: selectedLabels.map((labelId) => ({
+        type: "label",
+        value: labelId,
+      })),
+    };
+
+    if (editingRuleId) {
+      updateRuleMutation.mutate({ id: editingRuleId, data: ruleData });
+    } else {
+      createRuleMutation.mutate(ruleData);
+    }
+  };
+
+  const handleImport = (file: File) => {
+    if (!currentAccountId) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const xmlContent = e.target?.result as string;
+      importMutation.mutate({ accountId: currentAccountId, xmlContent });
+    };
+    reader.readAsText(file);
+  };
+
+  const handleExport = async () => {
+    if (!currentAccountId) return;
+
+    try {
+      const xmlContent = await api.rules.export(currentAccountId);
+      const blob = new Blob([xmlContent], { type: "application/xml" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "gmail-filters.xml";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast({ title: "Rules exported successfully" });
+    } catch (error) {
+      toast({ title: "Failed to export rules", variant: "destructive" });
+    }
+  };
+
+  const availableLabels = labels.map((label) => ({
+    id: label.id || label.name,
+    name: label.name,
+    color: label.color?.backgroundColor || "#4285f4",
+  }));
+
+  const filteredRules = rules.filter((rule) =>
+    rule.name.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  if (accounts.length === 0) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center space-y-4 p-6">
+          <Filter className="h-12 w-12 text-muted-foreground mx-auto" />
+          <h2 className="text-2xl font-semibold">No Gmail Accounts Connected</h2>
+          <p className="text-muted-foreground">Connect a Gmail account to start managing filters</p>
+          <Button onClick={() => toast({ title: "Account connection not yet implemented" })}>
+            Connect Account
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -103,17 +242,14 @@ export default function Dashboard() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex-1 max-w-md">
               <AccountSwitcher
-                accounts={mockAccounts}
-                currentAccountId={currentAccountId}
+                accounts={accounts.map((a) => ({ id: a.id, email: a.email }))}
+                currentAccountId={currentAccountId || ""}
                 onAccountChange={setCurrentAccountId}
-                onAddAccount={() => console.log("Add account")}
+                onAddAccount={() => toast({ title: "Add account not yet implemented" })}
               />
             </div>
             <div className="flex gap-2 flex-wrap">
-              <ImportExportButtons
-                onImport={(file) => console.log("Import:", file.name)}
-                onExport={() => console.log("Export")}
-              />
+              <ImportExportButtons onImport={handleImport} onExport={handleExport} />
               <Button onClick={handleCreateRule} data-testid="button-create-rule">
                 <Plus className="mr-2 h-4 w-4" />
                 Create Rule
@@ -133,31 +269,58 @@ export default function Dashboard() {
           </div>
 
           <div className="space-y-3">
-            <h2 className="text-lg font-medium">Filter Rules ({mockRules.length})</h2>
-            {mockRules.map((rule) => (
-              <RuleListItem
-                key={rule.id}
-                ruleName={rule.name}
-                matchCount={rule.matchCount}
-                labels={rule.labels}
-                messages={rule.messages}
-                onOpenInGmail={() => window.open(`https://mail.google.com/mail/u/0/#search/${rule.name}`, "_blank")}
-                onEdit={() => {
-                  setRuleName(rule.name);
-                  setShowRuleBuilder(true);
-                }}
-                onDelete={() => console.log("Delete", rule.id)}
-                onDuplicate={() => console.log("Duplicate", rule.id)}
-              />
-            ))}
+            <h2 className="text-lg font-medium">
+              Filter Rules ({filteredRules.length})
+            </h2>
+            {rulesLoading ? (
+              <div className="text-center py-12 text-muted-foreground">Loading rules...</div>
+            ) : filteredRules.length === 0 ? (
+              <div className="text-center py-12 text-muted-foreground">
+                No rules found. Create your first rule to get started.
+              </div>
+            ) : (
+              filteredRules.map((rule) => {
+                const labelNames = rule.actions
+                  .filter((a) => a.type === "label")
+                  .map((a) => {
+                    const label = availableLabels.find((l) => l.id === a.value);
+                    return label?.name || a.value;
+                  }) as string[];
+
+                const conditionsForQuery = rule.conditions.map(c => ({
+                  ...c,
+                  value: c.value as any
+                }));
+                const ruleQuery = buildGmailQuery(conditionsForQuery, rule.combinator as "AND" | "OR");
+
+                return (
+                  <RuleListItem
+                    key={rule.id}
+                    ruleName={rule.name}
+                    matchCount={0}
+                    labels={labelNames}
+                    messages={[]}
+                    onOpenInGmail={() =>
+                      window.open(`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(ruleQuery)}`, "_blank")
+                    }
+                    onEdit={() => handleEditRule(rule)}
+                    onDelete={() => deleteRuleMutation.mutate(rule.id)}
+                    onDuplicate={() => toast({ title: "Duplicate not yet implemented" })}
+                  />
+                );
+              })
+            )}
           </div>
         </div>
       </main>
 
-      <Dialog open={showRuleBuilder} onOpenChange={setShowRuleBuilder}>
+      <Dialog open={showRuleBuilder} onOpenChange={(open) => {
+        setShowRuleBuilder(open);
+        if (!open) resetForm();
+      }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{ruleName ? "Edit Rule" : "Create New Rule"}</DialogTitle>
+            <DialogTitle>{editingRuleId ? "Edit Rule" : "Create New Rule"}</DialogTitle>
           </DialogHeader>
           <RuleBuilder
             ruleName={ruleName}
@@ -168,19 +331,27 @@ export default function Dashboard() {
             onCombinatorChange={setCombinator}
             selectedLabels={selectedLabels}
             onLabelsChange={setSelectedLabels}
-            availableLabels={mockLabels}
+            availableLabels={availableLabels}
             query={query}
             onQueryChange={setQuery}
           />
           <div className="flex justify-end gap-2 mt-4">
-            <Button variant="outline" onClick={() => setShowRuleBuilder(false)} data-testid="button-cancel">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowRuleBuilder(false);
+                resetForm();
+              }}
+              data-testid="button-cancel"
+            >
               Cancel
             </Button>
-            <Button onClick={() => {
-              console.log("Save rule:", { ruleName, conditions, combinator, selectedLabels, query });
-              setShowRuleBuilder(false);
-            }} data-testid="button-save-rule">
-              Save Rule
+            <Button
+              onClick={handleSaveRule}
+              disabled={!ruleName || createRuleMutation.isPending || updateRuleMutation.isPending}
+              data-testid="button-save-rule"
+            >
+              {createRuleMutation.isPending || updateRuleMutation.isPending ? "Saving..." : "Save Rule"}
             </Button>
           </div>
         </DialogContent>

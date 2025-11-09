@@ -10,8 +10,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   app.get("/api/accounts", async (req, res) => {
     try {
-      const userId = "temp-user-id";
-      const accounts = await storage.getGmailAccounts(userId);
+      const user = await storage.getUserByUsername("test-user");
+      if (!user) {
+        return res.status(401).json({ error: "User not found" });
+      }
+      const accounts = await storage.getGmailAccounts(user.id);
       res.json(accounts);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -20,9 +23,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/accounts", async (req, res) => {
     try {
-      const userId = "temp-user-id";
+      const user = await storage.getUserByUsername("test-user");
+      if (!user) {
+        return res.status(401).json({ error: "User not found" });
+      }
       const account = await storage.createGmailAccount({
-        userId,
+        userId: user.id,
         email: req.body.email,
         accessToken: req.body.accessToken || null,
         refreshToken: req.body.refreshToken || null,
