@@ -76,6 +76,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/rules", async (req, res) => {
     try {
+      console.log("Creating rule with data:", JSON.stringify(req.body, null, 2));
       const ruleData = insertFilterRuleSchema.parse(req.body.rule);
       const rule = await storage.createRule(ruleData);
 
@@ -102,6 +103,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const fullRule = await storage.getRule(rule.id);
       res.json(fullRule);
     } catch (error: any) {
+      console.error("Error creating rule:", error);
       if (error.name === "ZodError") {
         return res.status(400).json({ error: "Invalid request data", details: error.errors });
       }

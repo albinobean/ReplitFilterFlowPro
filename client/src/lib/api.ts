@@ -25,14 +25,9 @@ export const api = {
   accounts: {
     list: () => fetch("/api/accounts").then((r) => r.json()) as Promise<GmailAccount[]>,
     create: (email: string) =>
-      apiRequest("/api/accounts", {
-        method: "POST",
-        body: JSON.stringify({ email }),
-      }),
+      apiRequest("POST", "/api/accounts", { email }),
     delete: (id: string) =>
-      apiRequest(`/api/accounts/${id}`, {
-        method: "DELETE",
-      }),
+      apiRequest("DELETE", `/api/accounts/${id}`),
   },
 
   rules: {
@@ -41,24 +36,13 @@ export const api = {
     get: (id: string) =>
       fetch(`/api/rules/${id}`).then((r) => r.json()) as Promise<RuleWithDetails>,
     create: (data: CreateRuleRequest) =>
-      apiRequest("/api/rules", {
-        method: "POST",
-        body: JSON.stringify(data),
-      }),
+      apiRequest("POST", "/api/rules", data),
     update: (id: string, data: CreateRuleRequest) =>
-      apiRequest(`/api/rules/${id}`, {
-        method: "PUT",
-        body: JSON.stringify(data),
-      }),
+      apiRequest("PUT", `/api/rules/${id}`, data),
     delete: (id: string) =>
-      apiRequest(`/api/rules/${id}`, {
-        method: "DELETE",
-      }),
+      apiRequest("DELETE", `/api/rules/${id}`),
     import: (accountId: string, xmlContent: string) =>
-      apiRequest("/api/rules/import", {
-        method: "POST",
-        body: JSON.stringify({ accountId, xmlContent }),
-      }),
+      apiRequest("POST", "/api/rules/import", { accountId, xmlContent }),
     export: (accountId: string) =>
       fetch("/api/rules/export", {
         method: "POST",
@@ -71,14 +55,8 @@ export const api = {
     labels: () =>
       fetch("/api/gmail/labels").then((r) => r.json()) as Promise<Array<{ id: string; name: string; color?: { backgroundColor?: string } }>>,
     search: (query: string, maxResults = 5) =>
-      apiRequest("/api/gmail/search", {
-        method: "POST",
-        body: JSON.stringify({ query, maxResults }),
-      }),
+      apiRequest("POST", "/api/gmail/search", { query, maxResults }),
     count: (query: string) =>
-      apiRequest("/api/gmail/count", {
-        method: "POST",
-        body: JSON.stringify({ query }),
-      }).then((r) => r.count),
+      apiRequest("POST", "/api/gmail/count", { query }).then((r: any) => r.count),
   },
 };
