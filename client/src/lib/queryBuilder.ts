@@ -26,13 +26,13 @@ export function buildGmailQuery(conditions: FilterCondition[], combinator: "AND"
         return value;
       
       case "doesNotHave":
-        return `-{${value}}`;
+        return `-({${value}})`;
       
       case "hasAttachment":
         return "has:attachment";
       
       case "size":
-        return `size:${value}M`;
+        return `larger:${value}M`;
       
       default:
         return "";

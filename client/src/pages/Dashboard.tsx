@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus, Filter } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,12 @@ export default function Dashboard() {
     queryFn: () => api.rules.list(currentAccountId!),
     enabled: !!currentAccountId,
   });
+
+  useEffect(() => {
+    if (accounts.length > 0 && !currentAccountId) {
+      setCurrentAccountId(accounts[0].id);
+    }
+  }, [accounts, currentAccountId]);
 
   const createRuleMutation = useMutation({
     mutationFn: (data: any) => api.rules.create(data),
@@ -91,12 +97,6 @@ export default function Dashboard() {
     onError: () => {
       toast({ title: "Failed to import rules", variant: "destructive" });
     },
-  });
-
-  useState(() => {
-    if (accounts.length > 0 && !currentAccountId) {
-      setCurrentAccountId(accounts[0].id);
-    }
   });
 
   const resetForm = () => {

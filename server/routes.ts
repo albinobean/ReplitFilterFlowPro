@@ -81,25 +81,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (req.body.conditions) {
         for (const conditionData of req.body.conditions) {
-          await storage.createCondition({
+          const validatedCondition = insertFilterConditionSchema.parse({
             ...conditionData,
             ruleId: rule.id,
           });
+          await storage.createCondition(validatedCondition);
         }
       }
 
       if (req.body.actions) {
         for (const actionData of req.body.actions) {
-          await storage.createAction({
+          const validatedAction = insertFilterActionSchema.parse({
             ...actionData,
             ruleId: rule.id,
           });
+          await storage.createAction(validatedAction);
         }
       }
 
       const fullRule = await storage.getRule(rule.id);
       res.json(fullRule);
     } catch (error: any) {
+      if (error.name === "ZodError") {
+        return res.status(400).json({ error: "Invalid request data", details: error.errors });
+      }
       res.status(500).json({ error: error.message });
     }
   });
@@ -112,26 +117,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (req.body.conditions) {
         await storage.deleteConditions(req.params.id);
         for (const conditionData of req.body.conditions) {
-          await storage.createCondition({
+          const validatedCondition = insertFilterConditionSchema.parse({
             ...conditionData,
             ruleId: req.params.id,
           });
+          await storage.createCondition(validatedCondition);
         }
       }
 
       if (req.body.actions) {
         await storage.deleteActions(req.params.id);
         for (const actionData of req.body.actions) {
-          await storage.createAction({
+          const validatedAction = insertFilterActionSchema.parse({
             ...actionData,
             ruleId: req.params.id,
           });
+          await storage.createAction(validatedAction);
         }
       }
 
       const fullRule = await storage.getRule(req.params.id);
       res.json(fullRule);
     } catch (error: any) {
+      if (error.name === "ZodError") {
+        return res.status(400).json({ error: "Invalid request data", details: error.errors });
+      }
       res.status(500).json({ error: error.message });
     }
   });
